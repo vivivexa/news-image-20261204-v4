@@ -45,9 +45,19 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def png_dimensions(data):
+    # The IHDR chunk is always first: width and height are its
+    # first two big-endian 32-bit fields, right after the chunk
+    # length and type that follow the 8-byte PNG signature.
+    return struct.unpack(">II", data[16:24])
+
+
 def validate_png(data):
     check(data.startswith(PNG_SIGNATURE), "entry image is not a PNG")
     check(len(data) <= MAX_BYTES, "entry image is larger than 1 MiB")
+    width, height = png_dimensions(data)
+    check(0 < width <= MAX_EDGE and 0 < height <= MAX_EDGE,
+          "entry image dimensions out of range")
     pos = len(PNG_SIGNATURE)
     saw_data = False
     saw_end = False
@@ -63,9 +73,8 @@ def validate_png(data):
               "entry image chunk checksum mismatch")
         if first:
             check(kind == b"IHDR", "first PNG chunk is not IHDR")
-            width, height = struct.unpack(">II", body[:8])
-            check(0 < width <= MAX_EDGE and 0 < height <= MAX_EDGE,
-                  "entry image dimensions out of range")
+            check(struct.unpack(">II", body[:8]) == (width, height),
+                  "IHDR dimensions disagree with the header read")
         if kind == b"IDAT":
             saw_data = True
         pos += 12 + length
